@@ -1,409 +1,135 @@
-# Bitrix24 REST API — Method Reference
-
-All writes must follow the [Write policy](../SKILL.md#write-policy-mandatory).
-
-## CRM — Deals (crm.deal.*)
-
-### crm.deal.list
-```json
-{
-  "filter": {
-    "CATEGORY_ID": 4,
-    "STAGE_ID": "C4:1",
-    "@ASSIGNED_BY_ID": [12, 15],
-    ">DATE_CREATE": "2024-01-01T00:00:00+03:00"
-  },
-  "select": ["ID", "TITLE", "STAGE_ID", "ASSIGNED_BY_ID", "UF_CRM_123456"],
-  "order": {"DATE_MODIFY": "DESC"},
-  "start": 0
-}
-```
-Response: `{ result: [...], next: 50, total: 123 }`
-
-### crm.deal.get
-```json
-{ "id": 456 }
-```
-
-### crm.deal.add
-```json
-{
-  "fields": {
-    "TITLE": "Новая сделка",
-    "CATEGORY_ID": 4,
-    "STAGE_ID": "C4:1",
-    "ASSIGNED_BY_ID": 15,
-    "CONTACT_ID": 789,
-    "OPPORTUNITY": 150000,
-    "CURRENCY_ID": "RUB",
-    "UF_CRM_123456": "value"
-  }
-}
-```
-Response: `{ result: 456 }` (new deal ID)
-
-### crm.deal.update
-```json
-{
-  "id": 456,
-  "fields": {
-    "STAGE_ID": "C4:2",
-    "ASSIGNED_BY_ID": 20
-  }
-}
-```
-
-### crm.deal.fields
-No params. Returns all field definitions with types, labels, isRequired, isReadOnly.
-
-### crm.deal.userfield.list
-```json
-{ "filter": {"ENTITY_ID": "CRM_DEAL"} }
-```
-Returns custom UF_CRM_* field definitions.
-
----
-
-## CRM — Leads (crm.lead.*)
-
-### crm.lead.list
-Same pattern as crm.deal.list. No CATEGORY_ID filter needed.
-Stage filter: `STAGE_ID: "NEW"` / `"IN_PROCESS"` / `"WON"` / `"JUNK"`
-
-### crm.lead.add
-```json
-{
-  "fields": {
-    "TITLE": "Новый лид",
-    "NAME": "Иван",
-    "LAST_NAME": "Петров",
-    "PHONE": [{"VALUE": "+79001234567", "VALUE_TYPE": "WORK"}],
-    "EMAIL": [{"VALUE": "test@mail.ru", "VALUE_TYPE": "WORK"}],
-    "ASSIGNED_BY_ID": 15,
-    "SOURCE_ID": "CALL"
-  }
-}
-```
-
----
-
-## CRM — Contacts (crm.contact.*)
-
-### crm.contact.list / get / update / add
-Same pattern. Key fields:
-- `NAME`, `LAST_NAME`, `SECOND_NAME`
-- `PHONE` — array: `[{"VALUE": "+7...", "VALUE_TYPE": "WORK"}]`
-- `EMAIL` — array: `[{"VALUE": "...", "VALUE_TYPE": "WORK"}]`
-- `ASSIGNED_BY_ID`
-- `UF_CRM_*`
-
-### crm.contact.company.add (link contact to company)
-```json
-{ "id": 123, "fields": {"COMPANY_ID": 456} }
-```
-
----
-
-## CRM — Smart Processes (crm.item.*)
-
-### crm.item.list
-```json
-{
-  "entityTypeId": 1094,
-  "filter": {
-    "stageId": "DT1094_4:NEW",
-    "assignedById": 15
-  },
-  "select": ["id", "title", "assignedById", "stageId", "createdTime", "ufCrm40_*"],
-  "order": {"createdTime": "DESC"},
-  "start": 0
-}
-```
-Note: field names in camelCase for smart processes (not UPPER_CASE like deals)
-
-### crm.item.add
-```json
-{
-  "entityTypeId": 1094,
-  "fields": {
-    "title": "Новый элемент",
-    "assignedById": 15,
-    "stageId": "DT1094_4:NEW",
-    "ufCrm40_123456": "value"
-  }
-}
-```
-
-### crm.item.fields
-```json
-{ "entityTypeId": 1094 }
-```
-Returns field definitions for that smart process.
-
-### crm.type.list
-No params. Returns all smart process type definitions with entityTypeId, name, etc.
-
-### Stage ID format for smart processes
-`DT{entityTypeId}_{categoryId}:{stageCode}`
-Example: `DT1094_4:NEW`, `DT1094_4:SUCCESS`, `DT1094_4:FAIL`
-
----
-
-## CRM — Funnels & Stages
-
-### crm.category.list
-```json
-{ "entityTypeId": 2 }
-```
-entityTypeId: 2 = deals, 1 = leads, 3 = contacts, 4 = companies
-
-### crm.status.list (deal stages)
-```json
-{
-  "filter": {"ENTITY_ID": "DEAL_STAGE_C4"}
-}
-```
-Returns: `{ STATUS_ID, NAME, SORT, ... }`
-ENTITY_ID format: `DEAL_STAGE_C{CATEGORY_ID}`
-
----
-
-## Users
-
-### user.get
-```json
-{ "ID": 15 }
-```
-Or: `{ "filter": {"ACTIVE": true, "UF_DEPARTMENT": [5]} }`
-
-### user.search
-```json
-{ "NAME": "Иван", "LAST_NAME": "Петров" }
-```
-
-### user.update
-```json
-{
-  "ID": 15,
-  "FIELDS": {
-    "UF_DEPARTMENT": [5, 8]
-  }
-}
-```
-
-### user.fields
-No params. Returns all user field definitions.
-
----
-
-## Tasks
-
-### tasks.task.list
-```json
-{
-  "filter": {
-    "RESPONSIBLE_ID": 15,
-    "STATUS": 2,
-    ">=DEADLINE": "2024-01-01"
-  },
-  "select": ["ID", "TITLE", "STATUS", "RESPONSIBLE_ID", "DEADLINE", "UF_*"],
-  "params": {"ORDER": {"DEADLINE": "ASC"}, "START": 0}
-}
-```
-Status values: 1=new, 2=pending, 3=in_progress, 4=supposedly_completed, 5=completed, 6=deferred, 7=declined
-
-### tasks.task.add
-```json
-{
-  "fields": {
-    "TITLE": "Задача",
-    "RESPONSIBLE_ID": 15,
-    "CREATED_BY": 1,
-    "DESCRIPTION": "Описание",
-    "DEADLINE": "2024-12-31T23:59:59+03:00",
-    "UF_CRM_TASK": ["CRM_DEAL_456"]
-  }
-}
-```
-
-### tasks.task.update
-```json
-{
-  "taskId": 123,
-  "fields": { "STATUS": 5 }
-}
-```
-
----
-
-## Disk
-
-### disk.storage.getstoragelist
-No params. Returns all available storages.
-
-### disk.folder.getchildren
-```json
-{
-  "id": 123,
-  "filter": {"NAME": "%договор%"},
-  "start": 0
-}
-```
-
-### disk.folder.add
-```json
-{
-  "id": 123,
-  "data": {"NAME": "Новая папка"}
-}
-```
-
-### disk.file.upload
-Requires multipart/form-data. Fields: `id` (folder ID), `data[NAME]`, `file` (binary).
-
-### disk.file.get
-```json
-{ "id": 456 }
-```
-
----
-
-## Business Processes
-
-### bizproc.workflow.template.list
-```json
-{
-  "filter": {"DOCUMENT_TYPE": ["crm", "CCrmDocumentDeal", "DEAL"]}
-}
-```
-Returns: ID, NAME, DOCUMENT_TYPE, ACTIVE, etc.
-
-### bizproc.workflow.start
-```json
-{
-  "TEMPLATE_ID": 123,
-  "DOCUMENT_ID": ["crm", "CCrmDocumentDeal", 456],
-  "PARAMETERS": {
-    "TargetUser": "user_15"
-  }
-}
-```
-
-### bizproc.workflow.instances.list
-```json
-{
-  "filter": {
-    "DOCUMENT_ID": "456",
-    "DOCUMENT_TYPE": "CCrmDocumentDeal"
-  }
-}
-```
-
-### bizproc.workflow.terminate
-```json
-{ "ID": "workflow-instance-id" }
-```
-
-### bizproc.task.list (pending BP tasks)
-```json
-{
-  "filter": {"USER_ID": 15, "STATUS": 0}
-}
-```
-
-### bizproc.task.complete
-```json
-{
-  "TASK_ID": 123,
-  "USER_ID": 15,
-  "STATUS": "yes",
-  "COMMENT": "Подтверждено"
-}
-```
-
----
-
-## Activities & Timeline
-
-### crm.activity.list
-```json
-{
-  "filter": {
-    "OWNER_TYPE_ID": 2,
-    "OWNER_ID": 456,
-    "TYPE_ID": 2
-  }
-}
-```
-OWNER_TYPE_ID: 1=lead, 2=deal, 3=contact, 4=company
-TYPE_ID: 1=email, 2=call, 3=task
-
-### crm.timeline.comment.add
-```json
-{
-  "fields": {
-    "ENTITY_ID": 456,
-    "ENTITY_TYPE": "deal",
-    "COMMENT": "Текст комментария"
-  }
-}
-```
-
----
-
-## Webhooks & Events
-
-### event.bind (not available via webhook token — requires OAuth app)
-
-### Outgoing webhooks (triggered by Bitrix24 events)
-Configure in Bitrix24 admin: Marketplace → Webhooks → Outgoing webhooks
-Available events: ONCRMDEALADD, ONCRMDEALEDIT, ONCRMDEALDELETE, ONCRMLEAD*, etc.
-
----
-
-## Batch API — Advanced Patterns
-
-### Sequential with references (result of one call as input to another)
-```json
-{
-  "halt": 1,
-  "cmd": {
-    "getDeal": "crm.deal.get?id=101",
-    "getContact": "crm.contact.get?id=$result[getDeal][CONTACT_ID]"
-  }
-}
-```
-Use `$result[commandKey][fieldName]` to reference previous results.
-
-### Mass update pattern
-
-1. Read every candidate deal with `crm.deal.list`, following all `next` pages;
-   select `ID`, `TITLE`, and `STAGE_ID`. No writes in this phase.
-2. Show the full plan: method `crm.deal.update`, each deal ID and title,
-   and `STAGE_ID: <current value> → C4:WON` for every affected deal.
-3. Wait for the human's explicit “yes” to that list. Use the project sandbox
-   first if available; follow the production write route in the Write policy.
-4. Only after confirmation, pass the approved list as `approvedItems` to the
-   write phase below. Do not discover new targets during the write phase.
-
-```javascript
-// Write phase only: approvedItems is the complete human-approved plan.
-for (let offset = 0; offset < approvedItems.length; offset += 50) {
-  const cmd = {};
-  approvedItems.slice(offset, offset + 50).forEach((item, i) => {
-    cmd[`upd${i}`] = `crm.deal.update?id=${item.ID}&fields[STAGE_ID]=C4:WON`;
-  });
-  const response = await this.helpers.httpRequest({
-    method: 'POST',
-    url: '${BITRIX_WEBHOOK}batch',
-    body: { halt: 1, cmd }
-  });
-  const errors = response.result.result_error;
-  if (errors && Object.keys(errors).length) throw new Error('Batch failed; stop and review');
-  await new Promise(resolve => setTimeout(resolve, 500));
-}
-```
-
-`halt: 1` stops within a batch; the error check stops subsequent batches.
-After a partial failure, read current state and obtain confirmation for a revised
-plan before retrying; do not replay already successful writes blindly.
+# Оглавление методов Bitrix24
+
+Портал — коробка. Подробные параметры находятся в доменных файлах. Транспорт, REST 3.0, batch и пагинация — [rest-v1-v3.md](rest-v1-v3.md); ошибки — [pitfalls.md](pitfalls.md); учётки — [accounts-webhooks.md](accounts-webhooks.md); автоматизация — [n8n-patterns.md](n8n-patterns.md).
+
+«Да» означает точный строковый литерал метода в Python-коде рабочего проекта (пример), поиск 15.12.2026: **49 уникальных методов**. Динамические имена, скрипты вне исследованной области и вызовы из памяти в этот счёт не входят. Путь/строка — свидетельство использования, не успешного запроса.
+
+Статусы: «проверено на коробке» — только историческая проба из памяти, а не проверка в этой работе; «по документации» — не проверено на коробке; «не проверено на коробке (командный опыт; дата не зафиксирована)» — есть вызов, но ни аудит, ни чтение исходника не доказывают совместимость. Датированная пустая проба ниже подтверждает только ответ маршрута, не успешную запись; при `insufficient_scope` проверка параметров и реализации за проверкой прав не выполнена (детали списков — [rest-v1-v3.md](rest-v1-v3.md)). Последний статус оставлен явно, чтобы не выдавать код за живую проверку или за подтверждённую официальную сигнатуру.
+
+## Пример из рабочего проекта: 49 методов из кода
+
+| Метод | Раздел (командный опыт; дата не зафиксирована) | Используется в коде рабочего проекта | Статус и источник |
+|---|---|---|---|
+| `crm.activity.add` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.activity.list` | [crm-methods.md](crm-methods.md) | да | проверено на коробке; проверено командой, 06.07/05.10.2026; пример из рабочего проекта |
+| `crm.address.add` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.contact.add` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.contact.get` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.contact.list` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.contact.update` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.deal.add` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.deal.contact.items.get` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.deal.get` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.deal.list` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.deal.update` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.duplicate.findbycomm` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.item.add` | [smart-processes.md](smart-processes.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.item.list` | [smart-processes.md](smart-processes.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.item.update` | [smart-processes.md](smart-processes.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.lead.add` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.requisite.add` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.requisite.list` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.status.list` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `crm.timeline.comment.add` | [crm-methods.md](crm-methods.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `disk.attachedObject.get` | [disk.md](disk.md) | да | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; пример из рабочего проекта |
+| `disk.file.get` | [disk.md](disk.md) | да | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; пример из рабочего проекта |
+| `disk.file.markdeleted` | [disk.md](disk.md) | да | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; пример из рабочего проекта |
+| `disk.folder.addsubfolder` | [disk.md](disk.md) | да | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; пример из рабочего проекта |
+| `disk.folder.get` | [disk.md](disk.md) | да | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; пример из рабочего проекта |
+| `disk.folder.getchildren` | [disk.md](disk.md) | да | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; пример из рабочего проекта |
+| `disk.folder.uploadfile` | [disk.md](disk.md) | да | проверено на коробке; проверено командой, 12.07.2026; пример из рабочего проекта |
+| `disk.storage.getstorage` | [disk.md](disk.md) | да | нет на коробке на маршруте v1 (ошибка `ERROR_METHOD_NOT_FOUND`, HTTP 404); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; пример из рабочего проекта |
+| `im.message.add` | [openlines-im.md](openlines-im.md) | да | проверено на коробке; проверено командой, 30.07.2026; пример из рабочего проекта |
+| `im.notify.system.add` | [openlines-im.md](openlines-im.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `imopenlines.bot.session.transfer` | [openlines-im.md](openlines-im.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `imopenlines.crm.chat.get` | [openlines-im.md](openlines-im.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `imopenlines.crm.chat.user.add` | [openlines-im.md](openlines-im.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `imopenlines.network.message.add` | [openlines-im.md](openlines-im.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `imopenlines.operator.transfer` | [openlines-im.md](openlines-im.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `imopenlines.session.open` | [openlines-im.md](openlines-im.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `imopenlines.session.start` | [openlines-im.md](openlines-im.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `task.checklistitem.add` | [tasks.md](tasks.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `task.checklistitem.complete` | [tasks.md](tasks.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `task.checklistitem.getlist` | [tasks.md](tasks.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `task.checklistitem.renew` | [tasks.md](tasks.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `task.commentitem.add` | [tasks.md](tasks.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `tasks.task.add` | [tasks.md](tasks.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `tasks.task.complete` | [tasks.md](tasks.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `tasks.task.delete` | [tasks.md](tasks.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `tasks.task.get` | [tasks.md](tasks.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `tasks.task.list` | [tasks.md](tasks.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+| `user.get` | [apps-events.md](apps-events.md) | да | не проверено на коробке (командный опыт; дата не зафиксирована); пример из рабочего проекта |
+
+## Основные справочные методы
+
+«Нет» относится только к ограниченному поиску выше, а не ко всему рабочему проекту/n8n/портальному PHP. Для справочных методов без точной сигнатуры в аудите — сверить по ссылке перед использованием.
+
+| Метод | Раздел (командный опыт; дата не зафиксирована) | Используется в коде рабочего проекта | Статус и источник |
+|---|---|---|---|
+| `bizproc.task.complete` | [bizproc.md](bizproc.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.task.list` | [bizproc.md](bizproc.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.workflow.instances.list` | [bizproc.md](bizproc.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.workflow.start` | [bizproc.md](bizproc.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.workflow.template.add` | [bizproc.md](bizproc.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.workflow.template.list` | [bizproc.md](bizproc.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.workflow.template.update` | [bizproc.md](bizproc.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.workflow.terminate` | [bizproc.md](bizproc.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `crm.category.list` | [crm-methods.md](crm-methods.md) | нет | проверено на коробке; проверено командой, 14.07.2026 |
+| `crm.company.add` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.company.fields` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.company.get` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.company.list` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.company.update` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.contact.company.add` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.contact.fields` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.deal.contact.items.set` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.deal.fields` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.deal.userfield.list` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.item.fields` | [smart-processes.md](smart-processes.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/universal/index.html) |
+| `crm.item.get` | [smart-processes.md](smart-processes.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/universal/index.html) |
+| `crm.lead.fields` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.lead.get` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.lead.list` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.lead.update` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.timeline.comment.list` | [crm-methods.md](crm-methods.md) | нет | проверено на коробке; проверено командой, 27.10.2026 |
+| `crm.timeline.logmessage.add` | [crm-methods.md](crm-methods.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/index.html) |
+| `crm.type.list` | [smart-processes.md](smart-processes.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/crm/universal/index.html) |
+| `disk.file.delete` | [disk.md](disk.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/disk/index.html) |
+| `disk.file.moveto` | [disk.md](disk.md) | нет | проверено на коробке; проверено командой, 14.07.2026 |
+| `disk.file.search` | [disk.md](disk.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/whats-new.html) |
+| `disk.folder.delete` | [disk.md](disk.md) | нет | нет на коробке на маршруте v1 (ошибка `ERROR_METHOD_NOT_FOUND`, HTTP 404); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/disk/index.html) |
+| `disk.folder.sharetouser` | [disk.md](disk.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/whats-new.html) |
+| `disk.storage.getchildren` | [disk.md](disk.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/disk/index.html) |
+| `disk.storage.getlist` | [disk.md](disk.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/disk/index.html) |
+| `event.bind` | [apps-events.md](apps-events.md) | нет | проверено на коробке; проверено командой, 13.05.2026 |
+| `event.get` | [apps-events.md](apps-events.md) | нет | проверено на коробке; проверено командой, 13.05.2026 |
+| `im.dialog.messages.get` | [openlines-im.md](openlines-im.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/im/index.html) |
+| `im.dialog.messages.search` | [openlines-im.md](openlines-im.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/whats-new.html) |
+| `im.disk.file.commit` | [openlines-im.md](openlines-im.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/im/index.html) |
+| `im.disk.folder.get` | [openlines-im.md](openlines-im.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/im/index.html) |
+| `imopenlines.v2.Stat.get` | [openlines-im.md](openlines-im.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/imopenlines/statistics/index.html) |
+| `imopenlines.v2.Operator.list` | [openlines-im.md](openlines-im.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/imopenlines/statistics/index.html) |
+| `imopenlines.v2.Session.list` | [openlines-im.md](openlines-im.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/imopenlines/statistics/index.html) |
+| `imopenlines.v2.Session.Stat.get` | [openlines-im.md](openlines-im.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/imopenlines/statistics/index.html) |
+| `imopenlines.v2.Session.Rating.list` | [openlines-im.md](openlines-im.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/imopenlines/statistics/index.html) |
+| `imopenlines.v2.Session.Transfer.list` | [openlines-im.md](openlines-im.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/imopenlines/statistics/index.html) |
+| `im.message.update` | [openlines-im.md](openlines-im.md) | нет | проверено на коробке; проверено командой, 20.08.2026 |
+| `imopenlines.session.history.get` | [openlines-im.md](openlines-im.md) | нет | проверено на коробке; проверено командой, поправка 05.10.2026 |
+| `log.blogpost.add` | [openlines-im.md](openlines-im.md) | нет | проверено на коробке; проверено командой, 27.07/27.11.2026 |
+| `log.blogpost.delete` | [openlines-im.md](openlines-im.md) | нет | проверено на коробке; проверено командой, 27.11.2026 |
+| `log.blogpost.get` | [openlines-im.md](openlines-im.md) | нет | проверено на коробке; проверено командой, 27.11.2026 |
+| `placement.bind` | [apps-events.md](apps-events.md) | нет | проверено на коробке; проверено командой, 20.08.2026 |
+| `tasks.task.chat.message.send` | [tasks.md](tasks.md) | нет | нет на коробке на маршруте v1 (ошибка `ERROR_METHOD_NOT_FOUND`, HTTP 404); v3: есть, но вебхуку не хватает прав (`BITRIX_REST_V3_EXCEPTION_INSUFFICIENTSCOPEEXCEPTION`, HTTP 403); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/tasks/) |
+| `tasks.task.file.attach` | [tasks.md](tasks.md) | нет | нет на коробке на маршруте v1 (ошибка `ERROR_METHOD_NOT_FOUND`, HTTP 404); v3: есть, но вебхуку не хватает прав (`BITRIX_REST_V3_EXCEPTION_INSUFFICIENTSCOPEEXCEPTION`, HTTP 403); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/tasks/) |
+| `tasks.task.result.addfromchatmessage` | [tasks.md](tasks.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); v3: есть, но вебхуку не хватает прав (`BITRIX_REST_V3_EXCEPTION_INSUFFICIENTSCOPEEXCEPTION`, HTTP 403); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/tasks/) |
+| `tasks.task.result.list` | [tasks.md](tasks.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); v3: есть, но вебхуку не хватает прав (`BITRIX_REST_V3_EXCEPTION_INSUFFICIENTSCOPEEXCEPTION`, HTTP 403); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/tasks/) |
+| `tasks.task.result.add` | [tasks.md](tasks.md) | нет | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); v3: есть, но вебхуку не хватает прав (`BITRIX_REST_V3_EXCEPTION_INSUFFICIENTSCOPEEXCEPTION`, HTTP 403); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; [документация](https://apidocs.bitrix24.ru/api-reference/tasks/) |
+| `tasks.task.update` | [tasks.md](tasks.md) | нет | по документации, не проверено на коробке; [документация](https://apidocs.bitrix24.ru/api-reference/tasks/) |
+| `user.current` | [apps-events.md](apps-events.md) | нет | проверено на коробке; проверено командой, 20.08.2026 |
+
+## Семейства без точных имён в аудите
+
+- `imopenlines.v2.*`: точные имена и статусы шести пустых вызовов 15.12.2026 — [openlines-im.md](openlines-im.md): v1 — есть, но вебхуку не хватает прав (`insufficient_scope`); v3 — нет на коробке на этом маршруте (`BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`).
+- Новые CRM REST 3.0 и восстановление версий Диска: аудит не перечисляет точных сигнатур. [CRM](crm-methods.md), [Диск](disk.md), [REST](rest-v1-v3.md). По документации, не проверено на коробке; [источник](https://apidocs.bitrix24.ru/whats-new.html).
+- `imconnector.send.messages` и `imbot.message.add`: дополнительный контекст из памяти/коннектора — [openlines-im.md](openlines-im.md); не включены в счёт 49 точных литералов. Подтверждение и ограничения различаются, см. доменный файл.
+- Все задачи, чат, результаты, файлы, чек-листы и события задач — [tasks.md](tasks.md). Здесь только маршрутизация, параметры не дублируются.

@@ -68,8 +68,8 @@
       "name": "bitrix24-developer",
       "display_name": "Bitrix24 Developer",
       "author": "kostya",
-      "version": "1.1.0",
-      "description": "Паттерны Bitrix24 REST API с обязательным порядком согласования записи: песочница, маршрут проекта или явное подтверждение; константы домена, воронок и типов относятся к порталу express-bankrot.ru. Собственный одноимённый навык проекта или пользователя имеет приоритет.",
+      "version": "2.0.0",
+      "description": "Bitrix24 REST v1/3.0: CRM, задачи, чат, сдача результата и файлы, Диск, ОЛ и БП. Рецепты коробки express-bankrot.ru с сухим прогоном, проверкой автора и явным подтверждением записей. Собственный одноимённый навык имеет приоритет.",
       "tags": [
         "bitrix24",
         "crm",
@@ -258,6 +258,20 @@
         "quality"
       ],
       "created": "2026-05-02"
+    },
+    {
+      "name": "github",
+      "display_name": "GitHub",
+      "author": "kostya",
+      "version": "1.0.0",
+      "description": "Модель и объекты GitHub: репозитории, PR и review, Actions, runners, Issues/Projects, milestones, Releases, GHCR и API. Профиль проекта и матрица полномочий; записи только после явного подтверждения. Собственный одноимённый навык имеет приоритет.",
+      "tags": [
+        "git",
+        "github",
+        "api",
+        "workflow"
+      ],
+      "created": "2026-12-15"
     },
     {
       "name": "github-task",

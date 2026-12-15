@@ -1,256 +1,69 @@
-# n8n ↔ Bitrix24 Integration Patterns
+# n8n и Bitrix24: устойчивые сценарии
 
-All writes must follow the [Write policy](../SKILL.md#write-policy-mandatory).
+Портал `bitrix.express-bankrot.ru` — коробка. Наличие метода в коде не доказывает успешный вызов на текущей версии портала. Новые возможности ниже — **по документации, не проверено на коробке**; точные сигнатуры, которых нет в аудите, сверить по ссылке. Источник обновления: командный аудит от 15.12.2026.
 
-## Environment
-- n8n: `n8n.arbitra.online` (self-hosted, Docker)
-- Bitrix webhook: `${BITRIX_WEBHOOK}`
-- Explorer workflow: `fsX-zC0M_SUTbcCUowIxY`
-- Orchestrator/MCP workflow: `ZQ5vm2rASsrCzXUTk3oIw`
+Версии REST, ответы, пагинация и batch: [rest-v1-v3.md](rest-v1-v3.md). Политика записей: [SKILL.md](../SKILL.md); учётки: [accounts-webhooks.md](accounts-webhooks.md). Здесь приведены примеры legacy-вызовов из рабочего проекта; их нельзя механически переносить в REST 3.0. (документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html)
 
----
+## Выбор механизма
 
-## HTTP Request Node — Standard Config
+Пример из рабочего проекта: основной путь — `BitrixAsyncClient` как async context manager и доменные API, а не обязательный вызов n8n MCP. n8n нужен для существующих автоматизаций; workflow ID из старого справочника не считать актуальным реестром. (проверено командой, 15.12.2026)
 
-```
-Method: POST
-URL: ${BITRIX_WEBHOOK}crm.deal.list
-Authentication: None (webhook has auth built in)
-Body Content Type: JSON
-Body: {
+Сначала определи конкретный workflow, среду n8n и его выходы по проектной конфигурации,
+а не запускай весь контур по названию. (проверено командой, 02.12.2026)
+
+## HTTP Request и версии REST
+
+Для legacy `crm.deal.list`: POST с JSON `filter`, `select`, `start`. URL задаётся credential/секретным параметром окружения, в экспортируемых примерах только `https://<PORTAL>/rest/<USER_ID>/<WEBHOOK_KEY>/crm.deal.list`. Не встраивать реальный ключ в Code node или JSON workflow. (документация: https://apidocs.bitrix24.ru/api-reference/crm/deals/index.html ; проверено командой, 02.12.2026)
+
+```json
+{
   "filter": {"CATEGORY_ID": 4},
   "select": ["ID", "TITLE", "STAGE_ID"],
   "start": 0
 }
 ```
 
-Enable: **Retry on Fail** → 5 retries, 3000ms delay (DNS flapping fix).
+REST 3.0 использует отдельный путь и другой контракт JSON/ответов. Не добавлять `/api/` к старому URL и сохранять прежний parser: выбрать контракт из [rest-v1-v3.md](rest-v1-v3.md). **По документации, не проверено на коробке**. (документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html)
 
----
+## Пагинация и batch
 
-## Pagination Pattern
+Legacy-поток: начальное `start=0` → запрос → сохранить `result` → при наличии `next` взять его как следующий `start` → продолжить. Обрабатывать отсутствие `next` отдельно от пустого результата. Это схема для legacy, не универсальная пагинация REST 3.0. Для таймлайна есть исключение ниже. (документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html)
 
-```
-[Webhook/Manual trigger]
-  → [Set node: start = 0]
-  → [HTTP Request: crm.deal.list with start={{$json.start}}]
-  → [IF: response.next exists]
-      YES → [Set: start = {{$json.next}}] → loop back to HTTP
-      NO  → [Merge all results] → continue
-```
-
-In Code node:
-```javascript
-const items = $input.all();
-const allDeals = items.flatMap(i => i.json.result || []);
-return allDeals.map(deal => ({json: deal}));
-```
-
----
-
-## Batch API Pattern in n8n
-
-Instead of 50 HTTP calls, use 1 batch:
-```javascript
-// In Code node - build batch command
-const ids = $input.all().map(i => i.json.ID);
-const cmd = {};
-ids.slice(0, 50).forEach((id, idx) => {
-  cmd[`deal_${idx}`] = `crm.deal.get?id=${id}`;
-});
-
-return [{json: {cmd}}];
-```
-
-Then HTTP Request:
-```
-URL: .../batch
-Body: {"halt": 0, "cmd": {{$json.cmd}}}
-```
-
-Parse response:
-```javascript
-const result = $input.first().json.result.result;
-// result is object: {deal_0: {...}, deal_1: {...}}
-return Object.values(result).map(deal => ({json: deal}));
-```
-
----
-
-## SplitInBatches Pattern (large updates)
-
-First run only reads with pagination to collect every candidate and its current
-values. Output the full list of methods, entity IDs and fields “before → after”.
-Show it and wait for the human's explicit “yes”. Use the project sandbox first
-if available and follow the production write route in the Write policy.
-Only the confirmed plan may enter the write phase below:
-
-For updating 100+ approved records without hitting 300s timeout:
-
-```
-[Confirmed plan: approved IDs and field changes]
-  → [SplitInBatches: batchSize=50]
-  → [Code/HTTP: write batch with halt: 1; stop workflow on result_error]
-  → [Wait: 500ms]
-  → [SplitInBatches: loop back if hasMore]
-```
-
-**Never** use `for` loops in Code nodes for >50 records — use SplitInBatches.
-
----
-
-## Code Node HTTP Helper (resilient)
+Для списка сделок legacy:
 
 ```javascript
-async function bitrixRequest(method, params, retries = 5) {
-  const delay = ms => new Promise(r => setTimeout(r, ms));
-  
-  for (let i = 0; i < retries; i++) {
-    try {
-      const response = await this.helpers.httpRequest({
-        method: 'POST',
-        url: `${BITRIX_WEBHOOK}${method}`,
-        body: params,
-        json: true,
-      });
-      return response;
-    } catch (err) {
-      if (i === retries - 1) throw err;
-      await delay(5000);
-    }
-  }
-}
-
-// Usage
-const result = await bitrixRequest.call(this, 'crm.deal.list', {
-  filter: { CATEGORY_ID: 4 },
-  select: ['ID', 'TITLE']
-});
-return result.result.map(deal => ({json: deal}));
+const pages = $input.all();
+const deals = pages.flatMap(page => page.json.result || []);
+return deals.map(deal => ({ json: deal }));
 ```
 
-**Note**: Code nodes use `typeVersion: 2`. Always use `this.helpers.httpRequest()`.
+Batch legacy — `cmd` с именованными командами; разбирать и `result.result`, и `result.result_error`. HTTP 200 или зелёный запуск n8n не подтверждает успешность всех команд. Точный предел пакета, ссылки на результаты и REST 3.0 batch — в [rest-v1-v3.md](rest-v1-v3.md). (документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html)
 
----
+Массовый сценарий: прочитать кандидатов со всех страниц → сформировать план с ID и значениями до/после → показать полный список и дождаться явного «да» → выполнить с `halt: 1` для v1 write batch → проверить ошибки каждой команды → перечитать изменённые сущности. Использовать Loop Over Items/SplitInBatches для контролируемых порций; старые 300/500/3000 мс — настройки рецептов, не доказанные лимиты API. (документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html)
 
-## Daily/Weekly Report Pattern
+## Повторы и события
 
-Used in the "Daily Report" workflow:
+Повтор чтения после временного сетевого сбоя обычно допустим; повтор `add`, отправки сообщения, старта БП или реопена может создать дубль/новое состояние. Не включать одинаковый Retry on Fail для всех записей. Сначала проверить результат предыдущего вызова; REST 3.0 idempotency доступна только по контракту конкретного метода. (документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html)
 
-```javascript
-// section() with try/catch — REQUIRED pattern
-function section(title, items) {
-  try {
-    if (!items || items.length === 0) return null;
-    const lines = items.map(i => `• ${i.name}: ${i.value}`).join('\n');
-    return `*${title}*\n${lines}`;
-  } catch(e) {
-    return null;
-  }
-}
+Событие Bitrix может быть form-urlencoded с вложенными `data[...]` и `auth[...]`; n8n может уже разобрать его. Читать реальный payload, извлечь ID и перечитать карточку. Не предполагать полный `FIELDS_AFTER` и не сохранять auth в диагностике. Подписки могут исчезнуть: [apps-events.md](apps-events.md), [ловушки](pitfalls.md). (проверено командой, 13.05.2026; документация: https://apidocs.bitrix24.ru/api-reference/events/index.html)
 
-const sections = [
-  section('Стадия 1', stage1Items),
-  section('Стадия 2', stage2Items),
-].filter(Boolean); // REQUIRED - remove nulls
+`crm.timeline.comment.list` игнорирует `>ID` на коробке: нельзя использовать обычный курсорный цикл без проверки повторения страниц. [CRM](crm-methods.md), [ловушки](pitfalls.md). (проверено командой, 27.10.2026)
 
-const message = sections.join('\n\n');
-```
+## Связи с доменами
 
-**IF nodes**: Enable "Always Output Data" to prevent broken connections.
-**All HTTP nodes** (including contact fetch): must be connected to final Code node.
+| Сценарий | Метод из рабочего проекта (пример) / раздел | Источник |
+|---|---|---|
+| Чтение/обновление сделки | `crm.deal.list/get/update` — [CRM](crm-methods.md) | (пример из рабочего проекта) |
+| Метрики по периоду | `crm.item.list/add/update` — [смарт-процессы](smart-processes.md) | (пример из рабочего проекта) |
+| Файлы клиента | `disk.folder.uploadfile`, `disk.file.get` — [Диск](disk.md) | (пример из рабочего проекта) |
+| Операторские диалоги | `crm.activity.list`, `imopenlines.session.open/start` — [ОЛ](openlines-im.md) | (пример из рабочего проекта) |
+| Задачи сотрудникам | Всё семейство — [tasks.md](tasks.md) | (пример из рабочего проекта) |
+| Бизнес-процессы | [bizproc.md](bizproc.md); среди 49 литералов вызовов нет | (проверено командой, 15.12.2026) |
 
----
+## Что больше не считать универсальными правилами
 
-## Webhook Trigger from Bitrix24
+«n8n не может вызвать собственный webhook», «все Code nodes обязаны иметь typeVersion 2», «Always Output Data нужен на всех IF» и фиксированные DNS/extra_hosts — старые частные рецепты, не подтверждённые доступными источниками как общие требования. Подчинённый workflow подключать явным механизмом Execute Workflow, когда он подходит установленной версии; сетевые изменения не выводить из примера. (источник: исходный `n8n-patterns.md`, июль–август 2026; аудит 15.12.2026 не подтверждает эти ограничения)
 
-Bitrix sends POST with form-encoded body:
-```
-event=ONCRMDEALUPDATE
-data[FIELDS_AFTER][ID]=456
-data[FIELDS_AFTER][STAGE_ID]=C4:3
-auth[domain]=bitrix.express-bankrot.ru
-```
+Для отчёта сохранять ошибки разделов отдельно: `try/catch → null → filter(Boolean)` может сделать частичный отчёт внешне успешным. Перед объявлением готовности проверять и данные результата, и фактическую доставку/запись. (источник: исходный `n8n-patterns.md`, сценарий Daily/Weekly Report)
 
-Parse in n8n:
-```javascript
-const data = $input.first().json.body;
-const dealId = data['data[FIELDS_AFTER][ID]'];
-const stageId = data['data[FIELDS_AFTER][STAGE_ID]'];
-```
-
-Or use n8n's built-in parsing: `$input.first().json.data.FIELDS_AFTER.ID`
-
----
-
-## Inter-workflow Communication
-
-**RULE**: n8n cannot call its own webhooks internally.
-
-Use instead:
-- "Execute Workflow" node → target workflow's "When Executed by Another Workflow" trigger
-- Pass data via `items` array
-
----
-
-## DNS Flapping Fix (Docker)
-
-`docker-compose.yml` additions:
-```yaml
-services:
-  n8n:
-    dns:
-      - 8.8.8.8
-      - 1.1.1.1
-    extra_hosts:
-      - "bitrix.express-bankrot.ru:SERVER_IP"
-```
-
-All HTTP nodes to Bitrix: enable Retry on Fail, 5 retries, 3000ms delay.
-
----
-
-## Telegram Report Formatting
-
-```javascript
-// Escape special chars for MarkdownV2
-function esc(text) {
-  return String(text).replace(/[_*[\]()~`>#+\-=|{}.!]/g, '\\$&');
-}
-
-// Or use HTML parse mode (easier)
-const message = `<b>Отчёт за ${date}</b>\n\n<b>БФЛ</b>\n• Новые: ${newCount}`;
-// Send with parse_mode: HTML
-```
-
----
-
-## Common Workflow Structures in Portal
-
-1. **KadArbitr scraper** — `bMN2iJsefpw3DCyi` (DDoS-Guard bypass)
-2. **Daily Report** — smart process meetings → Telegram grouped by stage
-3. **Bitrix termination** — employee termination: transfer activities, tasks, deals
-4. **Explorer** — `fsX-zC0M_SUTbcCUowIxY` — single API call bridge for Claude
-
----
-
-## Termination Workflow Pattern
-
-1. Read-only dry run: list all affected activities, tasks, deals, contacts,
-   companies, and the employee's current account fields, following all pages.
-   Build a per-entity plan with method, ID and every field “before → after”,
-   including ownership transfers and account/access changes. No writes yet.
-2. Show the full plan and wait for the human's explicit “yes” to that list.
-   Use the project sandbox first if available and follow the production write
-   route in the Write policy. Do not add targets after confirmation.
-3. Only then execute the approved transfer checklist:
-
-- Activities (`crm.activity.list` → `crm.activity.update` RESPONSIBLE_ID)
-- Tasks (`tasks.task.list` → `tasks.task.update` RESPONSIBLE_ID)
-- Deals (`crm.deal.list` → `crm.deal.update` ASSIGNED_BY_ID)
-- Contacts/Companies (`crm.contact.list` → `crm.contact.update`)
-- Access rights removal (`user.update` with `UF_DEPARTMENT` change or deactivation)
-
-Write phase: use SplitInBatches(50) + batch API with `halt: 1` and stop the
-whole workflow on any `result_error`. Read back results; obtain confirmation
-for a revised plan after a partial failure before retrying.
+Новые REST-возможности из аудита, включая поиск IM и `imopenlines.v2.*`, не означают доступности в n8n-node или на нашей коробке. Точные схемы сверить по ссылке; **по документации, не проверено на коробке**. (документация: https://apidocs.bitrix24.ru/whats-new.html)

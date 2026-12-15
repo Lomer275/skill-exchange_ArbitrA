@@ -1,128 +1,55 @@
-# Business Processes (Bizproc) Reference
+# Бизнес-процессы
 
-All writes must follow the [Write policy](../SKILL.md#write-policy-mandatory).
+Пути и клиентские обёртки ниже — пример из рабочего проекта, не требования к структуре проекта.
 
-## Key limitation ⚠️
-`bizproc.workflow.template.add/update` requires **OAuth application** context.
-Webhook tokens return `ACCESS_DENIED`. Templates imported via Bitrix24 UI cannot be
-modified programmatically. Only templates originally created via API by the same OAuth app
-can be updated via API.
+Портал `bitrix.express-bankrot.ru` — коробка. Наличие метода в коде не доказывает успешный вызов на текущей версии портала. Новые возможности ниже — **по документации, не проверено на коробке**; точные сигнатуры, которых нет в аудите, сверить по ссылке. Источник обновления: командный аудит от 15.12.2026.
 
-## Document ID formats
+Версии REST, ответы, пагинация и batch: [rest-v1-v3.md](rest-v1-v3.md). Политика записей: [SKILL.md](../SKILL.md); учётки: [accounts-webhooks.md](accounts-webhooks.md). Здесь приведены примеры legacy-вызовов из рабочего проекта; их нельзя механически переносить в REST 3.0. (документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html)
 
-| Entity | Format |
-|--------|--------|
-| Deal | `["crm", "CCrmDocumentDeal", "DEAL_{id}"]` |
-| Lead | `["crm", "CCrmDocumentLead", "LEAD_{id}"]` |
-| Contact | `["crm", "CCrmDocumentContact", "CONTACT_{id}"]` |
-| Company | `["crm", "CCrmDocumentCompany", "COMPANY_{id}"]` |
-| Smart Process | `["crm", "CCrmDocumentItem{entityTypeId}", "{entityTypeId}_{id}"]` |
-| Task | `["tasks", "CCrmDocumentTask", "TASK_{id}"]` |
+## Границы подтверждения
 
-Smart process example: entityTypeId=1094, item id=555:
-`["crm", "CCrmDocumentItem1094", "1094_555"]`
+Среди 49 литералов методов в коде рабочего проекта нет `bizproc.*`. Старые числа «151 шаблон / 49 на сделках / 23 типа» не являются текущей инвентаризацией. Ниже сохранены справочные сценарии legacy API: **по документации, не проверено на коробке**, перед записью сверить сигнатуру и права приложения. (проверено командой, 15.12.2026; документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html)
 
-## Start Business Process
+## Основные методы
+
+| Метод | Назначение / параметры legacy-примера | Источник |
+|---|---|---|
+| `bizproc.workflow.start` | `TEMPLATE_ID`, `DOCUMENT_ID`, `PARAMETERS`; результат — ID экземпляра | (документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.workflow.template.list` | `filter`, `select` — шаблоны, тип документа, параметры/переменные/константы; сверить доступные поля | (документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.workflow.instances.list` | `filter`, `select` — экземпляры; формат фильтра документа сверить по ссылке | (документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.workflow.terminate` | `ID`, `STATUS` — остановка конкретного экземпляра | (документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.task.list` | `filter`, `select` — задания БП, например фильтр пользователя | (документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.task.complete` | `TASK_ID`; остальные параметры определяются типом задания, сверить по ссылке | (документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.workflow.template.add` | Добавление шаблона в контексте приложения, точное тело сверить по ссылке | (документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+| `bizproc.workflow.template.update` | Изменение шаблона, проверить принадлежность приложению и права | (документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html) |
+
+Задание БП (`bizproc.task.*`) отличается от задачи сотруднику (`tasks.*`); последние полностью описаны в [tasks.md](tasks.md). Ответы `yes/no/ok/cancel` не универсальны для всех типов задания: читать его контракт. (документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html)
+
+## Документы CRM
+
+Legacy-пример запуска для сделки; значения шаблона/документа брать из фактической конфигурации, не из примера. (документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html)
 
 ```json
-METHOD: bizproc.workflow.start
-PARAMS: {
+{
   "TEMPLATE_ID": 123,
   "DOCUMENT_ID": ["crm", "CCrmDocumentDeal", "DEAL_456"],
-  "PARAMETERS": {
-    "Variable1": "value1"
-  }
-}
-```
-Returns: `{"result": "workflow_instance_id"}`
-
-## List BP Templates
-
-```json
-METHOD: bizproc.workflow.template.list
-PARAMS: {
-  "select": ["ID", "NAME", "DOCUMENT_TYPE", "AUTO_EXECUTE"],
-  "filter": {}
-}
-```
-DOCUMENT_TYPE examples:
-- `["crm", "CCrmDocumentDeal", "DEAL"]`
-- `["crm", "CCrmDocumentItem1094", "DYNAMIC_1094"]`
-
-## List Running Workflow Instances
-
-```json
-METHOD: bizproc.workflow.instances.list
-PARAMS: {
-  "select": ["ID", "WORKFLOW_TEMPLATE_ID", "DOCUMENT_ID", "STARTED", "STARTED_BY"],
-  "filter": {
-    "DOCUMENT_ID": "DEAL_456"
-  }
+  "PARAMETERS": {"Variable1": "value1"}
 }
 ```
 
-## Terminate Workflow
+| Сущность | Пример DOCUMENT_ID legacy CRM |
+|---|---|
+| Сделка | `["crm","CCrmDocumentDeal","DEAL_456"]` |
+| Лид | `["crm","CCrmDocumentLead","LEAD_456"]` |
+| Контакт | `["crm","CCrmDocumentContact","CONTACT_456"]` |
+| Компания | `["crm","CCrmDocumentCompany","COMPANY_456"]` |
 
-**Warning: stopping a BP interrupts work.** Read the instance first, show its ID,
-document and “running → terminated”, and wait for explicit human confirmation
-of this item before using the signature below, subject to the Write policy.
+Форматы — справочные, сверить по документации; `DOCUMENT_TYPE` шаблона и `DOCUMENT_ID` экземпляра не взаимозаменяемы. Для смарт-процесса и задачи не переносить старую догадку `CCrmDocumentItem{entityTypeId}`/`CCrmDocumentTask`: точного подтверждения в доступном аудите нет. Сначала получить реальный тип документа/шаблон на нужном портале. (документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html)
 
-```json
-METHOD: bizproc.workflow.terminate
-PARAMS: {
-  "ID": "workflow_instance_id",
-  "STATUS": "Terminated by admin"
-}
-```
+## Приложения и безопасная обработка
 
-## Kill All Workflows on Document
+Для `bizproc.workflow.template.add/update` нужен контекст приложения; проверять принадлежность шаблона приложению и права по документации конкретного метода. Старое утверждение «UI-импортированные шаблоны вообще нельзя менять программно» не переносить на серверный PHP API коробки. `ACCESS_DENIED` сам по себе не доказывает запрет всех `bizproc.*` для вебхуков. [Учётки](accounts-webhooks.md), [ловушки](pitfalls.md). (документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html)
 
-Pattern for n8n:
-1. Read-only dry run: `bizproc.workflow.instances.list` with DOCUMENT_ID filter,
-   following all pages. Do not terminate anything yet.
-2. Show every instance ID, document ID, method `bizproc.workflow.terminate`, and
-   “running → terminated” as an item-by-item confirmation list.
-3. Wait for the human's explicit “yes” to that exact list; use the sandbox first
-   if available and follow the production write route in the Write policy.
-4. Terminate only the approved instances. Any write batch uses `halt: 1`;
-   stop the whole workflow on an error and read back the resulting state.
+Для остановки БП сначала собрать экземпляры со всех страниц, проверить документ каждого и сформировать конкретный план; выполнять только разрешённую операцию по политике [SKILL.md](../SKILL.md), затем перечитать состояние. Нельзя превращать пример «остановить все» в автоматический массовый terminate. Batch/частичные ошибки — [rest-v1-v3.md](rest-v1-v3.md). (документация: https://apidocs.bitrix24.ru/api-reference/bizproc/index.html ; https://apidocs.bitrix24.ru/api-reference/rest-v3.html)
 
-## Activity (BP Tasks) — User Tasks in BP
-
-```json
-# Get pending BP tasks for user
-METHOD: bizproc.task.list
-PARAMS: {
-  "filter": {"USER_ID": 45, "STATUS": 0},
-  "select": ["ID", "WORKFLOW_ID", "DOCUMENT_ID", "NAME", "DESCRIPTION"]
-}
-
-# Complete BP task (approve)
-METHOD: bizproc.task.complete
-PARAMS: {
-  "TASK_ID": 789,
-  "STATUS": "yes",
-  "COMMENT": "Approved"
-}
-```
-
-STATUS values: `"yes"`, `"no"`, `"ok"`, `"cancel"` — depends on BP task type.
-
-## BP Variables & Constants
-
-```json
-# Get workflow template variables
-METHOD: bizproc.workflow.template.list
-PARAMS: {"select": ["ID", "NAME", "PARAMETERS", "VARIABLES", "CONSTANTS"]}
-```
-
-## Auto-start flags
-- `AUTO_EXECUTE = 0` — manual only
-- `AUTO_EXECUTE = 1` — on create
-- `AUTO_EXECUTE = 2` — on update
-- `AUTO_EXECUTE = 3` — on create + update
-
-## Bitrix24 BP: 151 templates in portal
-- 49 on deals
-- 20 on leads  
-- 14 on smart processes (across 23 smart process types)
+Новое из аудита относится прежде всего к REST 3.0 и CRM; аудит не подтверждает перенос всех `bizproc.*` в `/rest/api/`. Наличие метода и формат проверять в OpenAPI установленной коробки. (документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html)
