@@ -1,149 +1,62 @@
-# Smart Processes Reference
+# Смарт-процессы CRM
 
-All writes must follow the [Write policy](../SKILL.md#write-policy-mandatory).
+Портал `bitrix.express-bankrot.ru` — коробка. Наличие метода в коде не доказывает успешный вызов на текущей версии портала. Новые возможности ниже — **по документации, не проверено на коробке**; точные сигнатуры, которых нет в аудите, сверить по ссылке. Источник обновления: командный аудит от 15.12.2026.
 
-## Known entityTypeIds (Express-Bankrot)
+Версии REST, ответы, пагинация и batch: [rest-v1-v3.md](rest-v1-v3.md). Политика записей: [SKILL.md](../SKILL.md); учётки: [accounts-webhooks.md](accounts-webhooks.md). Здесь приведены примеры legacy-вызовов из рабочего проекта; их нельзя механически переносить в REST 3.0. (документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html)
 
-| Smart Process | entityTypeId |
-|---------------|-------------|
-| KadArbitr | 1094 |
-| EFRSB/Fedresurs | 1122 |
-| Employee conversion | 1104 |
-| Meeting/contract logs | 1112 |
+## Пример из рабочего проекта: метрики
 
-## Get all smart process types
-```
-METHOD: crm.type.list
-PARAMS: {}
-```
-Returns `entityTypeId`, `title`, `isCategoriesEnabled`, etc.
+Пример из рабочего проекта: команда метрик реализует поиск по ключу периода, затем update найденного элемента либо add нового. Фактический `entityTypeId`, имя UF-поля периода и `fields` задаёт конфигурация команды; не подставлять старый ID процесса наугад. (пример из рабочего проекта)
 
-## Stage ID format
-`DT{entityTypeId}_{categoryId}:{sort}`
-- Example: `DT1094_1:10` = entityTypeId 1094, category 1, sort 10
-- Category 0 is default (no categories)
+| Метод | Аргументы рабочего проекта | Источник |
+|---|---|---|
+| `crm.item.list` | `entityTypeId`, `filter={period_key_field:period_key_value}`, `select=['id',period_key_field]` | (пример из рабочего проекта) |
+| `crm.item.update` | `entityTypeId`, `id=existing_id`, `fields` | (пример из рабочего проекта) |
+| `crm.item.add` | `entityTypeId`, `fields` | (пример из рабочего проекта) |
 
-## Get stages for smart process
-```
-METHOD: crm.status.list
-PARAMS: {"filter": {"ENTITY_ID": "DYNAMIC_{entityTypeId}_STAGE"}}
-```
-Or if categories enabled:
-```
-METHOD: crm.status.list
-PARAMS: {"filter": {"ENTITY_ID": "DYNAMIC_{entityTypeId}_STAGE_{categoryId}"}}
-```
+Наличие вызова в коде не является живой проверкой. Алгоритм list→add не даёт атомарный upsert при параллельных запусках; не обещать отсутствие дублей только по этому механизму. (пример из рабочего проекта)
 
-## Field types in smart processes
+## Известные смарт-процессы портала
 
-| Bitrix type | Description |
-|-------------|-------------|
-| string | String |
-| text | Text |
-| integer | Integer |
-| double | Floating-point number |
-| boolean | Y/N flag |
-| date | Date |
-| datetime | Date+time |
-| enumeration | List (pass the value ID) |
-| user | User (pass USER_ID) |
-| crm | Link to a CRM object |
-| crm_contact | Contact |
-| crm_deal | Deal |
-| file | File |
-| iblock_element | Infoblock element |
-| money | Money (format: "1000|RUB") |
-| url | URL |
-| address | Address |
+Справочно, из навыка до 15.12.2026 (составлен летом 2026). Перед записью сверить `crm.type.list`: ID мог измениться.
 
-## crm.item.list — all params
+| Смарт-процесс | entityTypeId |
+|---|---|
+| Мониторинг КадАрбитр | 1094 |
+| ЕФРСБ / Федресурс | 1122 |
+| Конверсия сотрудников | 1104 |
+| Логи встреч / договоров | 1112 |
+
+## Метаданные перед записью
+
+| Метод | Legacy-параметры / назначение | Статус / источник |
+|---|---|---|
+| `crm.type.list` | Список типов, прочитать `entityTypeId` и настройки | По документации, не проверено на коробке (документация: https://apidocs.bitrix24.ru/api-reference/crm/universal/index.html) |
+| `crm.item.fields` | `{entityTypeId:...}` — имена, типы и enum-значения полей | По документации, не проверено на коробке (документация: https://apidocs.bitrix24.ru/api-reference/crm/universal/index.html) |
+| `crm.item.get` | `{entityTypeId:...,id:...}` | По документации, не проверено на коробке (документация: https://apidocs.bitrix24.ru/api-reference/crm/universal/index.html) |
+| `crm.category.list` | `{entityTypeId:...}` — категории типа | По документации для смарт-процессов, не проверено на коробке (документация: https://apidocs.bitrix24.ru/api-reference/crm/universal/index.html) |
+| `crm.status.list` | Справочник стадий по `filter.ENTITY_ID`; конкретный ENTITY_ID сверить для типа/категории | Вызов есть для сделок, не подтверждает фильтр смарт-процесса (документация: https://apidocs.bitrix24.ru/api-reference/crm/status/index.html) |
+
+Legacy `crm.item.*` использует camelCase (`entityTypeId`, `assignedById`, `stageId`), а не схему `crm.deal.*`. Имена пользовательских полей брать из `crm.item.fields`, не строить из entityTypeId: старые примеры `ufCrm_1_*`, `ufCrm40_*` не универсальны. Для enum передаётся идентификатор варианта из метаданных. (документация: https://apidocs.bitrix24.ru/api-reference/crm/universal/index.html)
+
+Стадия может выглядеть `DT<entityTypeId>_<categoryId>:<код>`, но суффикс — код, не вычисленный SORT. Получать реальные значения/категории; прежние 1094/1122/1104/1112 из июльского справочника — кандидаты для чтения, не подтверждённая текущая карта портала. (документация: https://apidocs.bitrix24.ru/api-reference/crm/universal/index.html)
+
+## Чтение и обновление
+
+Пример legacy `crm.item.list`: значения фильтра/полей заменить фактическими метаданными. (документация: https://apidocs.bitrix24.ru/api-reference/crm/universal/index.html)
 
 ```json
 {
   "entityTypeId": 1094,
-  "order": {
-    "id": "DESC",
-    "updatedTime": "DESC",
-    "createdTime": "ASC"
-  },
-  "filter": {
-    "id": 123,
-    "stageId": "DT1094_1:1",
-    "assignedById": 45,
-    "categoryId": 0,
-    ">createdTime": "2024-01-01",
-    "ufCrm_1_someField": "value"
-  },
-  "select": [
-    "id", "title", "stageId", "assignedById",
-    "categoryId", "createdTime", "updatedTime",
-    "contactId", "companyId", "opportunity",
-    "ufCrm_*"
-  ],
+  "order": {"id": "ASC"},
+  "filter": {"assignedById": "<USER_ID>"},
+  "select": ["id", "title", "categoryId", "stageId", "assignedById"],
   "start": 0
 }
 ```
 
-**Response fields (system)**:
-- `id`, `title`, `stageId`, `categoryId`
-- `assignedById`, `createdBy`, `updatedBy`
-- `createdTime`, `updatedTime`, `movedTime`
-- `contactId`, `companyId`
-- `opportunity`, `currencyId`
-- `isManualOpportunity`
-- `opened` (bool)
-- `ufCrm_{entityTypeId}_{fieldId}` — custom fields
+Прочитать все страницы, затем собрать план обновления; после записи перечитать элементы. Форма результата, пагинация и batch различаются между legacy и REST 3.0, см. [rest-v1-v3.md](rest-v1-v3.md); n8n-поток — [n8n-patterns.md](n8n-patterns.md). Пауза 300 мс из старого рецепта не является универсальным лимитом API. (документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html)
 
-## Enumeration field values
+Для связей с контактами читать доступные `contactId`/`contactIds` по метаданным и контракту метода; старый неподтверждённый `crm.item.link.list` здесь не рекомендован. Бизнес-процессы — [bizproc.md](bizproc.md), общие ошибки выбора сущности — [pitfalls.md](pitfalls.md). (документация: https://apidocs.bitrix24.ru/api-reference/crm/universal/index.html)
 
-Get list values:
-```
-METHOD: crm.item.fields
-PARAMS: {"entityTypeId": 1094}
-```
-Look at `items` array inside enumeration fields — each has `ID` and `VALUE`.
-When updating: pass the `ID` (not the VALUE string).
-
-## Relations
-
-```
-# Get contacts linked to smart process item
-METHOD: crm.item.list
-PARAMS: {
-  "entityTypeId": 1094,
-  "filter": {"id": 123},
-  "select": ["contactId", "contactIds"]
-}
-
-# Or get via relations
-METHOD: crm.item.link.list
-PARAMS: {
-  "entityTypeId": 1094,
-  "entityId": 123
-}
-```
-
-## Bulk operations pattern (n8n)
-
-1. Read all candidates with `crm.item.list`, following every `next` page;
-   select `id`, `title`, and the current `stageId`. No writes yet.
-2. Show every item ID, entityTypeId, method `crm.item.update`, and
-   `stageId: <current value> → DT1094_1:2` in the full proposed plan.
-3. Wait for the human's explicit “yes” to that list; use the project sandbox
-   first if available and follow the production write route in the Write policy.
-4. Only then send approved IDs through `SplitInBatches(50)` to write batches
-   with `halt: 1`; stop the whole workflow on any `result_error`.
-5. Wait 300ms between batches. Read back results; a revised plan after a failure
-   requires a new confirmation before retrying.
-
-```
-# Write phase only: IDs 101 and 102 must be in the confirmed plan
-METHOD: batch
-PARAMS: {
-  "halt": 1,
-  "cmd": {
-    "u1": "crm.item.update?entityTypeId=1094&id=101&fields[stageId]=DT1094_1:2",
-    "u2": "crm.item.update?entityTypeId=1094&id=102&fields[stageId]=DT1094_1:2"
-  }
-}
-```
+CRM REST 3.0 развивается отдельно; список новых CRM-возможностей в аудите не доказывает перенос каждого `crm.item.*`. По документации, не проверено на коробке: сверить версию модуля и OpenAPI перед выбором нового метода. (документация: https://apidocs.bitrix24.ru/whats-new.html ; https://apidocs.bitrix24.ru/api-reference/rest-v3.html)

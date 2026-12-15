@@ -1,136 +1,58 @@
-# Bitrix24 Disk API Reference
+# Диск: папки, файлы и прикреплённые объекты
 
-All writes must follow the [Write policy](../SKILL.md#write-policy-mandatory).
+Портал `bitrix.express-bankrot.ru` — коробка. Наличие метода в коде не доказывает успешный вызов на текущей версии портала. Статусы пустых вызовов 15.12.2026 приведены у опробованных методов, остальные возможности — **по документации, не проверено на коробке**; точные сигнатуры, которых нет в аудите, сверить по ссылке. Источник обновления: командный аудит от 15.12.2026.
 
-## Rate limits ⚠️
-- 500ms between folder reads
-- 3000ms between folder writes (to avoid throttling)
+Версии REST, ответы, пагинация и batch: [rest-v1-v3.md](rest-v1-v3.md). Политика записей: [SKILL.md](../SKILL.md); учётки: [accounts-webhooks.md](accounts-webhooks.md). Здесь приведены примеры legacy-вызовов из рабочего проекта; их нельзя механически переносить в REST 3.0. (документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html)
 
-## Storage types
+## Пример из рабочего проекта: методы
 
-| Type | Description |
-|------|-------------|
-| USER | Personal storage of a user |
-| GROUP | Workgroup/project storage |
-| SHARED | Shared drive |
-| COMPANY | Company drive |
+| Метод | Аргументы / использование | Источник |
+|---|---|---|
+| `disk.folder.getchildren` | `id=str(parent_id)`, `filter={NAME:name,TYPE:'folder'}` — поиск дочерней папки | (пример из рабочего проекта); v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK` |
+| `disk.folder.addsubfolder` | `id=str(parent_id)`, `data={NAME:name}` | (пример из рабочего проекта); v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK` |
+| `disk.folder.get` | `id=folder_id` | (пример из рабочего проекта); v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK` |
+| `disk.folder.uploadfile` | `id=folder_id`, `data={NAME:filename}`, `fileContent=[filename,base64]`; один путь задаёт `generateUniqueName=True` | (пример из рабочего проекта) |
+| `disk.file.get` | `id=file_id`; затем скачивание по `DOWNLOAD_URL` | (пример из рабочего проекта); v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK` |
+| `disk.file.markdeleted` | `id=file_id`; код вызывает при удалении файла | (пример из рабочего проекта); v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK` |
+| `disk.attachedObject.get` | `id=attached_object_id`; чтение `OBJECT_ID` или fallback `FILE_ID`, метаданных/ссылки | (пример из рабочего проекта); v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK` |
+| `disk.storage.getstorage` | `entityType='CRM_DEAL'`, `entityId=str(deal_id)`; далее `ROOT_OBJECT.ID` для upload | (пример из рабочего проекта); нет на коробке на маршруте v1 (ошибка `ERROR_METHOD_NOT_FOUND`, HTTP 404); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK` |
 
-## Get storages
+`disk.storage.getstorage` выше — зафиксированный вызов проекта, не доказательство поддержанной сигнатуры на коробке: пустая проба 15.12.2026 вернула `ERROR_METHOD_NOT_FOUND` на v1 и `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION` на v3 (оба HTTP 404). Не путать `disk.folder.uploadfile` с устаревшими примерами индекса `disk.file.upload`/`disk.folder.add`; использовать фактический механизм доменного класса. (пример из рабочего проекта)
 
-```json
-METHOD: disk.storage.getlist
-PARAMS: {}
-```
+## Идентификаторы и папки сделки
 
-## Navigate folder structure
+ID прикреплённого объекта и Disk file ID различаются. `disk.attachedObject.get` разрешает первый в `OBJECT_ID`; детали вложений задачи — только в [tasks.md](tasks.md). Не записывать произвольный Disk ID в произвольное CRM file-поле: сначала проверить его метаданные/тип. (документация: https://apidocs.bitrix24.ru/api-reference/disk/index.html)
 
-```json
-# List root of storage
-METHOD: disk.storage.getchildren
-PARAMS: {"id": 1}
+`DOWNLOAD_URL` может содержать авторизацию; не печатать и не сохранять его в отчётах. Клиент проверяет HTTP 200 и отклоняет HTML вместо бинарного файла. (пример из рабочего проекта)
 
-# List subfolder contents
-METHOD: disk.folder.getchildren
-PARAMS: {"id": 1234, "filter": {}}
+Две папки сделки различаются: `UF_CRM_1601916846` — URL для валидатора, `UF_CRM_1751266413` — ID для клиентской загрузки. Дополнительная legacy-папка чеков — `UF_CRM_1746431476`. Fallback при пустом ID ищет «Неразобранное» через URL, не ФИО. [CRM](crm-methods.md), [ловушки](pitfalls.md). (проверено командой, 06.10.2026)
 
-# Get folder info
-METHOD: disk.folder.get
-PARAMS: {"id": 1234}
-```
+Снимок структуры Общего диска: storage `11`, корень `19`, клиентская папка с подпапками «Неразобранное», «Документы от ОП/МС/Юриста», «БФЛ Плюс». Схема не единая: нельзя предполагать существование всех подпапок. (проверено командой, 14–27.07.2026)
 
-Response item fields: `ID`, `NAME`, `TYPE` (folder/file), `PARENT_ID`, `SIZE`, `CREATE_TIME`
+## Права, перемещение и удаление
 
-## Create folder
+`ACCESS_DENIED` при upload может означать ACL Диска; успешное чтение сделки не доказывает права записи в папку. Потеря прав владельцем вебхука приводила к системному отказу всех загрузок; scope и ACL проверяются раздельно. [Ловушки](pitfalls.md), [учётки](accounts-webhooks.md). (проверено командой, 12.07.2026)
 
-```json
-METHOD: disk.folder.addsubfolder
-PARAMS: {
-  "id": 1234,
-  "data": {"NAME": "Новая папка"}
-}
-```
+`movedocs` — портальный инструмент под сессией сотрудника, не REST-placement внутри папки Диска; использует PHP `File::moveTo` с проверкой прав. `disk.file.moveto` также проверялся вебхуком на откате. Не путать интерфейсное расширение с возможностью встроить произвольную REST-вкладку в Диск. [Ловушки](pitfalls.md). (проверено командой, 14–27.07.2026)
 
-## Upload file
+Статусы пустых вызовов удаления (реальное удаление не выполнялось):
 
-```json
-METHOD: disk.folder.uploadfile
-PARAMS: {
-  "id": 1234,
-  "data": {"NAME": "document.pdf"},
-  "fileContent": ["document.pdf", "BASE64_ENCODED_CONTENT"]
-}
-```
+| Метод | Статус пробы |
+|---|---|
+| `disk.file.delete` | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK` |
+| `disk.folder.delete` | нет на коробке на маршруте v1 (ошибка `ERROR_METHOD_NOT_FOUND`, HTTP 404); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK` |
 
-fileContent format: `["filename", "base64string"]`
+`disk.file.markdeleted` и `disk.file.delete` — разные методы; наличие обёртки не разрешает необратимое удаление. Перед изменением читать объект и его родителя; для папок учитывать содержимое и правила записей из ядра. Сигнатуры удаления/перемещения сверить по документации. (документация: https://apidocs.bitrix24.ru/api-reference/disk/index.html)
 
-## Get file
+## Справочные методы и новое
 
-```json
-METHOD: disk.file.get
-PARAMS: {"id": 5678}
-```
+| Метод | Назначение | Статус / источник |
+|---|---|---|
+| `disk.storage.getlist` | Список доступных хранилищ | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; сверить сигнатуру (документация: https://apidocs.bitrix24.ru/api-reference/disk/index.html) |
+| `disk.storage.getchildren` | Содержимое корня хранилища | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; сверить сигнатуру (документация: https://apidocs.bitrix24.ru/api-reference/disk/index.html) |
+| `disk.file.search` | Поиск файлов | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; точные параметры в аудите отсутствуют (документация: https://apidocs.bitrix24.ru/whats-new.html) |
+| `disk.folder.sharetouser` | Доступ к папке пользователю | v1: есть, но вебхуку не хватает прав (`insufficient_scope`, HTTP 401); нет на коробке на маршруте v3 (ошибка `BITRIX_REST_V3_EXCEPTION_METHODNOTFOUNDEXCEPTION`, HTTP 404); проба 15.12.2026: пустой вызов `{}`, вебхук из `BITRIX_WEBHOOK`; точные параметры сверить по ссылке (документация: https://apidocs.bitrix24.ru/whats-new.html) |
 
-Response includes `DOWNLOAD_URL` for direct download.
+Аудит отмечает восстановление версий и обновления методов папок/файлов, но не приводит точных сигнатур. Не придумывать имя метода восстановления. По документации, не проверено на коробке. (документация: https://apidocs.bitrix24.ru/whats-new.html)
 
-## Delete file/folder
-
-**Warning: deletion is destructive.** First read each target and, for folders,
-list all affected contents. Show an item-by-item list of IDs, names, methods
-and “present → deleted”, including descendants. Wait for the human's explicit
-“yes” to that exact list, then follow the Write policy. Any write batch uses
-`halt: 1`; stop on errors. The signatures below are not permission to delete.
-
-```json
-METHOD: disk.file.delete
-PARAMS: {"id": 5678}
-
-METHOD: disk.folder.delete  
-PARAMS: {"id": 1234}
-```
-
-## Attach file to CRM entity
-
-```json
-METHOD: crm.deal.update
-PARAMS: {
-  "id": 456,
-  "fields": {
-    "UF_CRM_FILES": [5678, 5679]
-  }
-}
-```
-Or use disk.attachedObject:
-```json
-METHOD: disk.attachedObject.get
-PARAMS: {"id": attachment_id}
-```
-
-## Search files
-
-```json
-METHOD: disk.folder.getchildren
-PARAMS: {
-  "id": 1234,
-  "filter": {"NAME": "%договор%"}
-}
-```
-
-## n8n pattern for folder traversal
-
-```javascript
-// Recursive folder reader (use SplitInBatches, not recursion)
-// 1. Get root children
-// 2. For each FOLDER type: queue for processing
-// 3. For each FILE type: collect
-// 4. Wait 500ms between reads
-
-const children = await this.helpers.httpRequest({
-  method: 'POST',
-  url: '${BITRIX_WEBHOOK}disk.folder.getchildren',
-  body: { id: folderId },
-  json: true
-});
-
-const folders = children.result.filter(i => i.TYPE === 'folder');
-const files = children.result.filter(i => i.TYPE === 'file');
-```
+Старые паузы 500 мс/3000 мс не считать лимитами API: в источниках нет подтверждения универсального правила. Обходить все страницы выбранной версии REST; размер пакета и обработку ошибок брать из [rest-v1-v3.md](rest-v1-v3.md), n8n — [n8n-patterns.md](n8n-patterns.md). (документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html)

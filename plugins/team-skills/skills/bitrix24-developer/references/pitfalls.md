@@ -1,145 +1,283 @@
-# Bitrix24 + n8n — Known Pitfalls & Gotchas
+# Ловушки коробки: симптом → причина → действие
 
-All writes must follow the [Write policy](../SKILL.md#write-policy-mandatory).
+Даты относятся к исходным замерам, не к живой проверке 15.12.2026. Старые выводы о невозможности REST-результата исправлены рецептом 23–24.11. Неполные даты ниже явно обозначены; не подменяй дату чтения датой проверки портала.
 
-## Bitrix24 API Pitfalls
+## Задачи
 
-### 1. bizproc.workflow.template.add/update — ACCESS_DENIED
-**Problem:** Webhook tokens cannot create/update BP templates.
-**Root cause:** These methods require OAuth app context.
-**Workaround:** Templates must be created/edited via Bitrix24 UI. Cannot be automated via REST webhook.
-**Affects:** "График Ипотека" BP (ID 1400) and all UI-imported templates.
+### Результата нет, хотя отчёт написан
 
-### 2. BP Document ID format
-**Problem:** Wrong document ID format causes BP start to fail silently.
-**Correct formats:**
-```
-Deal:    ["crm", "CCrmDocumentDeal", "456"]       ← ID must be string
-Lead:    ["crm", "CCrmDocumentLead", "123"]
-Contact: ["crm", "CCrmDocumentContact", "789"]
-Smart:   ["crm", "Bitrix\\Crm\\Integration\\BizProc\\Document\\Dynamic", "101"]
-```
-Note: Some versions require numeric ID, some require string. Test both if issues arise.
+Симптом: Результата нет, хотя отчёт написан. Причина: комментарий не поле «Результаты». Как правильно: создать результат из точного messageId через REST 3.0; проверить list, текст и .md.
+Источник: (проверено командой, 2026-11-23–24).
 
-### 3. crm.deal.list returns max 50 records
-**Problem:** Filter returns only first 50, `total` field shows actual count.
-**Fix:** Always implement pagination using `response.next` offset.
+### 22002 / Comment not found при сдаче
 
-### 4. Smart process field names are camelCase
-**Problem:** crm.item.list returns `assignedById` not `ASSIGNED_BY_ID`.
-**Rule:** Smart processes use camelCase. Deals/leads/contacts use UPPER_CASE.
+Симптом: 22002 / Comment not found при сдаче. Причина: старый маршрут/форумный addFromComment. Как правильно: использовать /rest/api/ и addfromchatmessage с fields.messageId; не объявлять REST отсутствующим.
+Источник: (проверено командой, 2026-08-19, 2026-11-23–24).
 
-### 5. Stage IDs differ between funnels
-**Problem:** `STAGE_ID: "C4:1"` is funnel-specific. Stage code "1" only exists in funnel 4.
-**Debug:** Use `crm.status.list` with filter `ENTITY_ID: "DEAL_STAGE_C{categoryId}"` to get actual stage IDs.
+### TASK_SELF_ASSIGN_RESTRICTED
 
-### 6. Custom field names are portal-specific
-**Problem:** UF_CRM_* field names are generated per portal and are not transferable.
-**Debug:** Use `crm.deal.fields` or `crm.deal.userfield.list` to get actual field names.
+Симптом: TASK_SELF_ASSIGN_RESTRICTED. Причина: автор совпадает с исполнителем, кастом портала. Как правильно: развести согласованных автора и исполнителя.
+Источник: (проверено командой, 2026-08-13).
 
-### 7. batch result_error is not an exception
-**Problem:** In read-only batches with `halt: 0`, failed commands do not throw — check `result.result_error`. Write batches must use `halt: 1` and stop subsequent batches on errors.
-**Fix:**
-```javascript
-const errors = response.result.result_error;
-if (errors && Object.keys(errors).length > 0) {
-  console.error('Batch errors:', JSON.stringify(errors));
-}
-```
+### Автор карточки и системной истории различается
 
-### 8. Disk API rate limiting
-**Problem:** Too many folder read/write operations → HTTP 503 or silent failures.
-**Fix:** 500ms delay between folder reads, 3000ms between folder writes.
+Симптом: Автор карточки и системной истории различается. Причина: CREATED_BY не меняет владельца токена. Как правильно: согласовать авторство и проверить user.current; не подменять человека.
+Источник: (проверено командой, 2026-08-13).
 
-### 9. crm.item.list stage filter format
-**Problem:** Using UPPER_CASE `STAGE_ID` doesn't work for smart processes.
-**Correct:** `{ "stageId": "DT1094_4:NEW" }` (camelCase)
+### Срок появился без DEADLINE, удалить не удаётся
 
-### 10. user.update requires FIELDS wrapper
-**Problem:** `user.update?ID=15&NAME=...` doesn't work.
-**Correct:**
-```json
-{ "ID": 15, "FIELDS": { "NAME": "Иван", "UF_DEPARTMENT": [5] } }
-```
+Симптом: Срок появился без DEADLINE, удалить не удаётся. Причина: автоправило и права постановщика. Как правильно: проверять срок после создания; изменения — разрешённой идентичностью/UI.
+Источник: (проверено командой, 2026-08-19).
 
----
+### Стадия не совпала с add или уже поменялась
 
-## n8n Pitfalls
+Симптом: Стадия не совпала с add или уже поменялась. Причина: create не гарантирует финальное состояние, возможен живой триаж. Как правильно: перечитать; не откатывать человека молча.
+Источник: (проверено командой, 2026-08-19).
 
-### 1. n8n cannot call its own webhooks
-**Problem:** HTTP Request node calling `https://n8n.arbitra.online/webhook/...` from within n8n → timeout or loop.
-**Fix:** Use "Execute Workflow" node + "When Executed by Another Workflow" trigger for inter-workflow calls.
+### ACCESS_DENIED на стадии, checklist add или удалении
 
-### 2. Code node timeout (300 seconds)
-**Problem:** Large JavaScript loops (e.g., updating 500 records one by one) hit 300s task runner timeout.
-**Fix:** Use SplitInBatches node pattern instead of loops in Code nodes.
+Симптом: ACCESS_DENIED на стадии, checklist add или удалении. Причина: права конкретного метода/группы, а не только scope. Как правильно: проверить владельца группы и подключение; не повышать права автоматически.
+Источник: (проверено командой, 2026-08-13–16).
 
-### 3. IF node — disconnected FALSE branch
-**Problem:** If FALSE branch is not connected, workflow stops silently for non-matching items.
-**Fix:** Always connect both branches. Use NoOp node for the branch you want to skip.
-**Also:** Enable "Always Output Data" on IF nodes.
+### Колонка «Готова», статус 2
 
-### 4. EAI_AGAIN DNS errors
-**Problem:** Docker n8n intermittently fails to resolve `bitrix.express-bankrot.ru`.
-**Fix:** Add `dns: [8.8.8.8, 1.1.1.1]` and `extra_hosts` to docker-compose.yml.
+Симптом: Колонка «Готова», статус 2. Причина: канбан и статус независимы. Как правильно: complete отдельно после сдачи; taskControl Y → 4, N → 5; повтор на 4 не делать.
+Источник: (проверено командой, 2026-08-13, 2026-11-11).
 
-### 5. Webhook trigger URL changes after workflow clone
-**Problem:** Cloning a workflow generates a new webhook URL.
-**Fix:** Always copy the webhook URL from the actual trigger node after cloning.
+### Сдана задача с открытым чек-листом
 
-### 6. Empty array crashes Code node
-**Problem:** `$input.all()` returns empty array → `.map()` or index access crashes.
-**Fix:**
-```javascript
-const items = $input.all();
-if (!items || items.length === 0) return [{ json: { skipped: true } }];
-```
+Симптом: Сдана задача с открытым чек-листом. Причина: пункты не прочитаны перед complete. Как правильно: getlist и complete только выполненных пунктов, заголовок не пункт.
+Источник: (проверено командой, 2026-12-09).
 
-### 7. Supabase DNS flapping
-Same EAI_AGAIN issue as Bitrix. Same fix: explicit DNS + extra_hosts.
+### HTTP 400 на !STATUS/<STATUS
 
----
+Симптом: HTTP 400 на !STATUS/<STATUS. Причина: эти фильтры задач не принимались коробкой. Как правильно: отбор по группе/стадии, затем локально по статусу.
+Источник: (проверено командой, 2026-08-19).
 
-## DDoS-Guard / kad.arbitr.ru Pitfalls
+### После закрытия есть вопрос
 
-### FlareSolverr "Challenge not detected!" is not reliable
-**Problem:** FlareSolverr reports success even when the actual request fails (returns Chrome error HTML).
-**Root cause:** DDoS-Guard blocks by IP at network level before challenge is served.
-**Symptom:** Response contains `<title>Ошибка</title>` Chrome error page, not actual data.
-**Fix:** Use Playwright/Chromium running locally (Python Flask on port 5055), execute fetch() from within browser context to inherit browser fingerprint.
+Симптом: После закрытия есть вопрос. Причина: activityDate позже closedDate. Как правильно: читать чат, статус сам по себе не доказывает отсутствие хвостов.
+Источник: (проверено командой, 2026-08-20).
 
-### Playwright endpoint for kad.arbitr.ru
-```
-POST http://localhost:5055/search
-Body: { "number": "А40-123456/2024" }
-```
-Service executes fetch() from within Chromium → bypasses DDoS-Guard naturally.
+## Чаты и сообщения
 
----
+### getlist пуст, хотя люди отвечали
 
-## Bitrix24 BI Constructor Limitations
+Симптом: getlist пуст, хотя люди отвечали. Причина: новая карточка — чат, не форум. Как правильно: tasks.task.get.chatId → im.dialog.messages.get; commentsCount не индикатор ответа.
+Источник: (проверено командой, 2026-08-20).
 
-- Apache Superset 4.0 / TRINO backend
-- REST API (`biconnector` scope) only exposes resources created by the same webhook context
-- Cannot access existing dashboards created via UI through REST API
+### Прочитана посторонняя переписка
 
----
+Симптом: Прочитана посторонняя переписка. Причина: вместо чата задачи открыта личка. Как правильно: проверять chatId задачи, читать на границах этапов.
+Источник: (проверено командой, 2026-08-13).
 
-## Bitrix24 Learning Module
+### Сообщение от техучётки вместо выбранного человека
 
-- No REST API support
-- Workaround requires custom PHP using `CCourse::Add()` / `CLearnLesson::Add()`
-- Or iblock-based storage as alternative
+Симптом: Сообщение от техучётки вместо выбранного человека. Причина: перепутаны личное и служебное подключения. Как правильно: до отправки сверить user.current с согласованным <USER_ID>; AUTHOR_ID в IM игнорируется.
+Источник: (проверено командой, 2026-11-18, 2026-08-12).
 
----
+### IM_MESSAGE_DELETE_RESTRICTED при отправке
 
-## Performance Checklist
+Симптом: IM_MESSAGE_DELETE_RESTRICTED при отправке. Причина: в тексте подстрока delete любого регистра. Как правильно: переформулировать до записи; фактическое удаление сообщения также ограничено.
+Источник: (проверено командой, 2026-08-20, 2026-08-16).
 
-Before deploying any mass-update workflow:
-- [ ] Using SplitInBatches instead of Code loops?
-- [ ] Batch requests used (50 ops per call)?
-- [ ] Retry on Fail enabled on all HTTP nodes?
-- [ ] Rate limiting delays added?
-- [ ] Empty result handling in Code nodes?
-- [ ] Both IF branches connected?
-- [ ] DNS fix applied if using Docker?
+### CANCELED / нет доступа к чату
+
+Симптом: CANCELED / нет доступа к чату. Причина: даже админская техучётка может не быть участником. Как правильно: использовать уже разрешённое подключение участника; не добавлять наблюдателя ради обхода.
+Источник: (проверено командой, 2026-08-19, 2026-11-12).
+
+## CRM и бизнес-процессы
+
+### Таймлайн читается бесконечно
+
+Симптом: Таймлайн читается бесконечно. Причина: crm.timeline.comment.list игнорировал >ID. Как правильно: читать с order ID DESC и контролем уже виденных ID.
+Источник: (проверено командой, 2026-10-27).
+
+### Только первые 50 записей
+
+Симптом: Только первые 50 записей. Причина: v1-страница вместо полного набора. Как правильно: читать next до конца; у v3 другая pagination.
+Источник: (исходный references/pitfalls.md; документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html).
+
+### Не работают поля/стадия смарт-процесса
+
+Симптом: Не работают поля/стадия смарт-процесса. Причина: перенесены UPPER_CASE и стадия сделки. Как правильно: crm.item.* использует camelCase, stageId; действительные стадии/UF узнавать на портале.
+Источник: (исходный references/pitfalls.md; документация: https://apidocs.bitrix24.ru/api-reference/crm/).
+
+### ACCESS_DENIED при template.add/update БП
+
+Симптом: ACCESS_DENIED при template.add/update БП. Причина: нужен контекст OAuth-приложения, импорт UI не принадлежит приложению. Как правильно: сверить ограничения версии в bizproc.md; не повторять вебхуком.
+Источник: (исходный references/pitfalls.md; документация: https://apidocs.bitrix24.ru/api-reference/bizproc/).
+
+### Не стартует БП
+
+Симптом: Не стартует БП. Причина: неверный Document ID. Как правильно: использовать доменный формат из bizproc.md; тип ID сверить по методу, не пробовать записи вслепую.
+Источник: (исходный references/pitfalls.md; документация: https://apidocs.bitrix24.ru/api-reference/bizproc/).
+
+### Пост ленты пуст
+
+Симптом: Пост ленты пуст. Причина: DETAIL_TEXT вместо POST_MESSAGE. Как правильно: log.blogpost.add с POST_MESSAGE.
+Источник: (проверено командой, 2026-07-27).
+
+## Диск и вложения
+
+### Пропало прежнее вложение
+
+Симптом: Пропало прежнее вложение. Причина: UF_TASK_WEBDAV_FILES заменяет список целиком. Как правильно: сначала прочитать, attachId → disk.attachedObject.get.OBJECT_ID, объединить n<diskId>; проверить ACL каждого.
+Источник: (проверено командой, 2026-08-27).
+
+### Чужой файл читается, но не прикрепляется
+
+Симптом: Чужой файл читается, но не прикрепляется. Причина: чтение не даёт права повторного прикрепления личного файла. Как правильно: не заменять список; копию для восстановления согласовать и сверить байты.
+Источник: (проверено командой, 2026-08-27).
+
+### Успех commentitem.add, но files=[]
+
+Симптом: Успех commentitem.add, но files=[]. Причина: UF_FORUM_MESSAGE_DOC игнорируется. Как правильно: проверить реальную привязку файла; tasks.task.file.attach пока не проверен на коробке.
+Источник: (проверено командой, 2026-08-18; документация: https://apidocs.bitrix24.ru/api-reference/tasks/).
+
+### Вместо PDF/MD HTML или 403
+
+Симптом: Вместо PDF/MD HTML или 403. Причина: DOWNLOAD_URL attachedObject/неподходящий владелец. Как правильно: OBJECT_ID → disk.file.get под disk-docs, проверить сигнатуру; URL/HTML не печатать.
+Источник: (проверено командой, 2026-10-05, 2026-11-22).
+
+### Файл чата не читается disk-docs
+
+Симптом: Файл чата не читается disk-docs. Причина: не участник чата, иной тип вложения. Как правильно: личный ключ участника, im.v2.File.download по FILE_ID; это disk object ID, не b_file.ID.
+Источник: (проверено командой, 2026-11-12, 2026-11-06).
+
+### 503 при массовых дисковых вызовах
+
+Симптом: 503 при массовых дисковых вызовах. Причина: нагрузка/ограничение API. Как правильно: старый практический ориентир: 500 мс между чтениями папок, 3 с между записями; адаптировать к ответам, это не SLA коробки.
+Источник: (исходный references/pitfalls.md, Disk API rate limiting).
+
+## События и транспорт
+
+### Уведомления пропали без ошибки
+
+Симптом: Уведомления пропали без ошибки. Причина: event.bind мог отвалиться при OAuth reinstall/очистке. Как правильно: сначала прочитать event.get; восстановление отдельным разрешённым действием.
+Источник: (проверено командой, 2026-05-13).
+
+### Дифф ONTASKUPDATE пуст
+
+Симптом: Дифф ONTASKUPDATE пуст. Причина: BEFORE/AFTER содержат одинаковые ID. Как правильно: получить актуальную задачу и сравнить со снимком.
+Источник: (командный опыт; дата не зафиксирована).
+
+### Успех принят за отказ из-за отсутствия result
+
+Симптом: Успех принят за отказ из-за отсутствия result. Причина: BitrixAsyncClient уже распаковал конверт. Как правильно: разбирать голое значение; BitrixAPI, наоборот, оставляет конверт.
+Источник: (проверено командой, 2026-07-10).
+
+### HTTP 200 у batch, часть операций не выполнена
+
+Симптом: HTTP 200 у batch, часть операций не выполнена. Причина: ошибки по командам внутри result_error. Как правильно: проверять каждую команду, для записи halt:1; это не откат транзакции.
+Источник: (исходный references/pitfalls.md; каталожный SKILL.md, Write policy, 2026-11-26).
+
+## Вебхуки и учётки
+
+### 401 как будто мёртвый ключ
+
+Симптом: 401 как будто мёртвый ключ. Причина: insufficient_scope и INVALID_CREDENTIALS различны. Как правильно: проверять методом из scope; user.current недоступен disk-only подключению.
+Источник: (проверено командой, 2026-08-19).
+
+### Переменная None при существующем файле
+
+Симптом: Переменная None при существующем файле. Причина: ожидали BITRIX_WEBHOOK вместо *_INBOX/_CRM/_DISK или забыли export. Как правильно: проверить имя и формат без вывода значения; карта в accounts-webhooks.md.
+Источник: (проверено командой, 2026-10-05).
+
+### ERROR_METHOD_NOT_FOUND/500 HTML
+
+Симптом: ERROR_METHOD_NOT_FOUND/500 HTML. Причина: нет разделителя или двойной слеш base/method. Как правильно: base.rstrip плюс один слеш, не ротировать ключ по одному этому симптому.
+Источник: (проверено командой, 2026-08-27).
+
+### Время съехало на пять часов
+
+Симптом: Время съехало на пять часов. Причина: TIME_ZONE служебной учётки изменился. Как правильно: проверять текущий offset и user.current; менять пояс и снимки согласованно, без ложных уведомлений.
+Источник: (проверено командой, 2026-10-14).
+
+### Старый dev BITRIX_WEBHOOK даёт 401
+
+Симптом: Старый dev BITRIX_WEBHOOK даёт 401. Причина: отзыв/ротация не разложены по потребителям. Как правильно: сравнить рабочий источник по карте, не читать все .env в поисках ключа.
+Источник: (проверено командой, 2026-09-27, 2026-12-10).
+
+### После ротации n8n использует старое
+
+Симптом: После ротации n8n использует старое. Причина: активная версия в workflow_history/activeVersionId, не только nodes. Как правильно: учесть activeVersion, workers и drain; проверить штатные исполнения.
+Источник: (проверено командой, 2026-12-09–10).
+
+### Пересоздание контейнера откатывает код
+
+Симптом: Пересоздание контейнера откатывает код. Причина: работающий образ и ручные изменения не совпали с compose. Как правильно: до пересоздания сверить image и docker diff; не удалять используемые снимки контейнеров.
+Источник: (проверено командой, 2026-12-02–10).
+
+## Коробка, сеть и n8n
+
+### Документированный метод не работает
+
+Симптом: Документированный метод не работает. Причина: документация для облака/нового модуля или другой REST-маршрут. Как правильно: проверить OpenAPI/версию, scope и REST v1/v3; не обобщать единичный отказ.
+Источник: (проверено командой, 2026-08-13; документация: https://apidocs.bitrix24.ru/api-reference/rest-v3.html).
+
+### Песочница не отправляет события/OAuth
+
+Симптом: Песочница не отправляет события/OAuth. Причина: на песочнице были заблокированы исходящие связи. Как правильно: моки либо отдельное разрешённое испытание; входящие вебхуки не затронуты.
+Источник: (проверено командой, 2026-11-13).
+
+### Предлагается обязательный релей через prod
+
+Симптом: Предлагается обязательный релей через prod. Причина: устаревший замер 26.08. Как правильно: при поздней проверке HTTPS был доступен напрямую; перемерить сеть отдельно от credentials.
+Источник: (проверено командой, 2026-11-18).
+
+### Длинные PostgreSQL-ответы с коробки зависают
+
+Симптом: Длинные PostgreSQL-ответы с коробки зависают. Причина: ограничение пути к облачным AWS/Supabase с 17.10. Как правильно: для данных предпочитать HTTPS, не лечить REST повторной ротацией ключей.
+Источник: (проверено командой, 2026-10-19).
+
+### n8n Code зависает на большой выборке
+
+Симптом: n8n Code зависает на большой выборке. Причина: долгий цикл и лимит task runner 300 с в старом окружении. Как правильно: SplitInBatches/Loop Over Items и контроль пустого входа; сверить лимиты текущей версии.
+Источник: (исходный references/pitfalls.md, n8n Pitfalls).
+
+### n8n вызывает свой webhook и виснет
+
+Симптом: n8n вызывает свой webhook и виснет. Причина: межворкфлоу вызов через внешний endpoint. Как правильно: Execute Workflow + соответствующий trigger; после клона брать новый URL узла.
+Источник: (исходный references/pitfalls.md, n8n Pitfalls).
+
+### Ветка n8n исчезла или DNS EAI_AGAIN
+
+Симптом: Ветка n8n исчезла или DNS EAI_AGAIN. Причина: FALSE не подключён/пустой вход либо DNS контейнера. Как правильно: явно обрабатывать обе ветки и пустой массив; DNS диагностировать, изменения compose согласовать, не закреплять старый IP.
+Источник: (исходный references/pitfalls.md, n8n Pitfalls).
+
+## Дополнительные ловушки из REST-хаба
+
+### ФИО само появилось в названии задачи
+
+Симптом → название изменилось без строки в истории. Причина → `eb.taskfioprefix` подключён include в init.php, не через b_module_to_module. Как правильно → проверить модуль и влияние переименования на клиентские уведомления; правки сначала в песочницу. Источник: (проверено командой, 2026-08-18, 2026-10-21).
+
+### Сессия ОЛ перепутана с чатом или клиентом
+
+Симптом → выгружена чужая старая переписка. Причина → ASSOCIATED_ENTITY_ID или четвёртый сегмент USER_CODE принят за chatId/sessionId. Как правильно → `crm.activity.list` с PROVIDER_ID=IMOPENLINES_SESSION; ASSOCIATED_ENTITY_ID — session ID, history.get получает его; не использовать старый raw_dialogs для выводов до исправления выгрузки. Источник: (проверено командой, 2026-10-05, 2026-11-13).
+
+### placement.bind не работает вебхуком
+
+Симптом → WRONG_AUTH_TYPE / insufficient_scope. Причина → нужен OAuth-контекст приложения и нужные scope. Как правильно → приложение с crm/placement/user; ID сделки вкладки читать из PLACEMENT_OPTIONS, не только plain deal_id. Источник: (проверено командой, 2026-08-20).
+
+### Клиент попал в чужую сделку или не ту папку
+
+Симптом → неверные задачи/документы. Причина → deals[0] по контакту или смешение UF-папок. Как правильно → `resolve_client_deal(deal_id, contact_id)`; UF_CRM_1601916846 — ссылка валидатора, UF_CRM_1751266413 — папка клиентской загрузки; fallback искать по ссылке, не ФИО. АУ брать из employee UF_CRM_1738061874, не грязной строки ФИО и не поля СРО. Источник: (проверено командой, 2026-10-06, 2026-06-28).
+
+### Портал доступен, групповой звонок висит
+
+Симптом → звонок один-на-один работает, групповой нет. Причина → разные схемы, групповой использует внешние signal/rtc-узлы; в замере signal был недоступен из зарубежных сетей. Как правильно → лог клиента и контроль из другой сети; не объявлять узел мёртвым по двум зарубежным точкам и не переносить старые IP-пины без проверки. Изменения туннелей/доступов требуют отдельного поручения. Источник: (проверено командой, 2026-08-24, 2026-08-25).
+
+## Границы старых утверждений
+
+В старом файле были утверждения о BI (`biconnector` видит только свой контекст) и об
+отсутствии REST у модуля обучения. Подтверждения на текущей коробке в доступных источниках
+нет: не объявлять их универсальным запретом, сначала сверить модуль/метод с документацией
+https://apidocs.bitrix24.ru/api-reference/ и возможностями портала. Старый рецепт обхода
+DDoS-Guard для kad.arbitr.ru относится к другому сервису и сюда не переносится.
+(источник: исходный references/pitfalls.md, BI Constructor / Learning Module / DDoS-Guard)
+
+Старый пример `user.update` с обязательным `FIELDS` противоречит успешному плоскому вызову
+`{ID, TIME_ZONE}` на нашей коробке 14.10: обязательность обёртки не переносить на все поля
+и версии. Сверять сигнатуру и перечитывать изменённую учётку.
+(проверено командой, 2026-10-14)

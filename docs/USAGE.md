@@ -73,7 +73,7 @@
 
 Два скилла работают «из коробки», но раскрывают весь потенциал только с конфигом твоего проекта:
 
-- **`bitrix24-developer`** — скопируй [references/env.example.md](../plugins/team-skills/skills/bitrix24-developer/references/env.example.md) в свой репо как `BITRIX_ENV.md`, заполни Portal/Webhook/Funnels/Smart-процессы. **Не коммить заполненный файл с реальным WEBHOOK_TOKEN** — добавь в `.gitignore`.
+- **`bitrix24-developer`** — константы портала и правила учёток/вебхуков см. в [references/accounts-webhooks.md](../plugins/team-skills/skills/bitrix24-developer/references/accounts-webhooks.md). Адрес вебхука храни в переменной окружения `BITRIX_WEBHOOK`, в репозиторий не коммить.
 - **`n8n-workflow-manager`** — аналогично, конкретный n8n-инстанс и креды храни в проектном конфиге, не в публичном репо.
 
 ## Связка Claude × Codex (опционально)

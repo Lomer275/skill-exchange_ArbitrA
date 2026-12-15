@@ -1,0 +1,14 @@
+{
+  "name": "github",
+  "display_name": "GitHub",
+  "author": "kostya",
+  "version": "1.0.0",
+  "description": "Модель и объекты GitHub: репозитории, PR и review, Actions, runners, Issues/Projects, milestones, Releases, GHCR и API. Профиль проекта и матрица полномочий; записи только после явного подтверждения. Собственный одноимённый навык имеет приоритет.",
+  "tags": [
+    "git",
+    "github",
+    "api",
+    "workflow"
+  ],
+  "created": "2026-12-15"
+}
